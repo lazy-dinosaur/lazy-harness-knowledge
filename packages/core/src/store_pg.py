@@ -1661,12 +1661,11 @@ def _vector_contradictions(dsn, host, fid, text, asked, judge, budget=None, cach
     import fact_text
     hits = [h for h in search(dsn, host, fact_text.view(text), limit=6, mode="hybrid", expand=False)
             if str(h["id"]) != fid and h["alias"] not in asked]
-    with connect(dsn) as conn, conn.cursor() as cur:
-        cur.execute('''select b.id::text from knowledge.fragment a join knowledge.fragment b
-            on b.host_id=a.host_id and b.domain=a.domain and b.subject_id=a.subject_id
-            where a.id=%s''', (fid,))
-        allowed = {r[0] for r in cur.fetchall()}
-    hits = [h for h in hits if str(h['id']) in allowed]
+    # User 2026-11-14 ("전체를 벡터로 검색하면 되는거 아니야?? 겹치는걸 볼때는" -> "그렇게 해보도록 하자"), restoring the
+    # 2026-10-01 decision: the vector neighbours are the whole host (same concept written under another subject or
+    # domain). The G16 same-(domain, subject) filter here was an implementation reading of the 2026-10-09 domain-first
+    # rule (subjects live inside a domain), not a user decision about the contradiction scope. Read-only across domains;
+    # the same-condition rule, strict confirmation and the queue are unchanged.
     if not hits:
         return []
     with connect(dsn) as conn, conn.cursor() as cur:
