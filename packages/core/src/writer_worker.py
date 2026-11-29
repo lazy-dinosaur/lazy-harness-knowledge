@@ -3,7 +3,7 @@ import hashlib
 import json
 
 SCHEMA_VERSION = 'unit-writer/1'
-PROMPT_VERSION = 'unit-writer-prompt/14'
+PROMPT_VERSION = 'unit-writer-prompt/15'
 MODEL = 'openai/gpt-6-luna:medium'
 OUTPUT_FIELDS = frozenset(('fact', 'keywords', 'source_ranges', 'reason', 'why'))
 SYSTEM = '''역할: 이미 선택된 대상에 관한 원문 내용을 최초 규격화하는 작성자다. 재작성도 동일 대상이다.
@@ -42,7 +42,13 @@ SYSTEM += ('\n규범 규정이 기본값을 요구하고 선언형 계약이 동
            '\nunit.atomic_child는 같은 선택 parent의 source-linked 한 독립 주장 DATA다. 전체 원문으로 검증하여 그 claim만 기존 one-IF 문법으로 작성한다. '
            'children의 conditions/anchors에 있는 적용 조건·cap·부정·MAY를 보존하고 다른 child의 독립 IF를 합치지 않는다. 분해 출력은 정답/승인 아님.')
 from source_context_policy import GUIDANCE as CONTEXT_GUIDANCE
-SYSTEM += '\n'+CONTEXT_GUIDANCE
+# #74 (user 2026-11-14 "추천대로 진행해봐 그러면"): the writer cites line ranges only (OUTPUT_FIELDS has no anchor field), so it
+# gets the single line-numbered source (source-lines/1) instead of the per-line anchor catalog (95.8 KB of 144 KB
+# for D14); the shared guidance sentence about anchor IDs is derived to line ranges. Source is never truncated.
+_ANCHOR_SENTENCE = 'select exact source-bound anchor IDs and explain whether'
+if _ANCHOR_SENTENCE not in CONTEXT_GUIDANCE:
+    raise RuntimeError('writer source-lines guidance derivation drift')
+SYSTEM += '\n'+CONTEXT_GUIDANCE.replace(_ANCHOR_SENTENCE, 'cite the exact numbered source line ranges (source_ranges) and state in reason whether')
 # Stage-4 rules (user option A after p2-s4-1), stated as rules only: no illustrative examples (user 2026-11-14: rule
 # examples are unmeasured and invite copying; the format examples above stay). The module is host-independent.
 SYSTEM += ('\n[행위자 보존] chosen_subject.name은 문장에 넣되, 원문에서 의무·동작을 수행하는 쪽(구현·코드·컴포넌트·사용자)을 선택 대상으로 바꾸지 않는다. '
@@ -113,7 +119,7 @@ def build_request(stage, packet, input_budget):
     from source_modality import structural_context
     data['source_structure'] = structural_context(unit, source)
     from source_context_policy import projection
-    data['context_interpretation']=projection(unit,source)
+    data['context_interpretation']=projection(unit,source,lines=True)
     if 'atomic_hypothesis_projection' in unit:
         import copy
         data['unit']['atomic_hypothesis_projection'] = copy.deepcopy(unit['atomic_hypothesis_projection'])
