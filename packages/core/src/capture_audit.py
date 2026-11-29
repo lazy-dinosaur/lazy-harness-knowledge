@@ -68,24 +68,27 @@ def request_answers(cfg, body, http=None, *, max_attempts=1):
     return data['answers']
 
 
-def make_judge(cfg, http=None, *, max_attempts=1, text_limit=600):
+def make_judge(cfg, http=None, *, max_attempts=1, text_limit=600, chunk=None):
     http = http or host_defaults.lazy_judgement_http
     """judge(state, texts, question, criteria=None) -> list[answer dict]; noul when criteria is None, else choice."""
     if max_attempts not in (1, 2):
         raise ValueError("max_attempts must be 1 or 2")
+    size = CHUNK if chunk is None else chunk
+    if not isinstance(size, int) or size < 1:
+        raise ValueError('chunk must be a positive integer')
     if text_limit is not None and (not isinstance(text_limit, int) or text_limit < 1):
         raise ValueError("text_limit must be positive or None")
 
     def judge(state, texts, question, criteria=None):
         out = []
-        for k in range(0, len(texts), CHUNK):
-            chunk = texts[k:k + CHUNK]
+        for k in range(0, len(texts), size):
+            part = texts[k:k + size]
             qs = {f"m{j}": {"type": "choice" if criteria else "noul", "instructions": question.format(i=j),
-                            "criteria": criteria or {"true": "예", "false": "아니오"}} for j in range(len(chunk))}
-            body = {"model": cfg["jev_model"], "state": {**state, "items": [{"i": j, "text": t if text_limit is None else t[:text_limit]} for j, t in enumerate(chunk)]},
+                            "criteria": criteria or {"true": "예", "false": "아니오"}} for j in range(len(part))}
+            body = {"model": cfg["jev_model"], "state": {**state, "items": [{"i": j, "text": t if text_limit is None else t[:text_limit]} for j, t in enumerate(part)]},
                     "questions": qs}
             answers = request_answers(cfg,body,http,max_attempts=max_attempts)
-            out += [answers[f"m{j}"] for j in range(len(chunk))]
+            out += [answers[f"m{j}"] for j in range(len(part))]
         return out
     return judge
 

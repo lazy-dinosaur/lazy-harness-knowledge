@@ -70,6 +70,17 @@ def fresh_db(plan, out):
             ldb.docker('rm', '-f', '-v', name)
 
 
+PER_QUESTION_QUOTE_USD = 0.011560551  # SSOT paid-run-cash-caps: 262144 x 0.000000042 x 1.05 per question
+
+
+def scan_questions_per_call(plan):
+    """How many scan questions one Jev call may carry under the plan's per-call reserve (at least 1, else Stop)."""
+    n = int(float(plan['jev_reserve_usd']) / PER_QUESTION_QUOTE_USD + 1e-9)
+    if n < 1:
+        raise Stop('jev_reserve_usd covers no scan question')
+    return n
+
+
 class StageStore:
     def __init__(self, dsn, host, plan, broker):
         import config, generation as p
@@ -85,7 +96,11 @@ class StageStore:
         self.judge = make_actor_judge(cfg, paid=self.paid)
         import capture_audit
         # #66: the canon contradiction judge; default transport = the runner-installed counting Jev transport
-        self.contra = capture_audit.make_judge(cfg)
+        # SSOT paid-run-cash-caps: a Jev call reserves questions x the per-question pessimistic quote (0.011560551); the
+        # runner reserves one fixed jev_reserve_usd per call. User 2026-11-14 option A: the scan asks at most as many
+        # questions per call as that reserve covers (3 for 0.0347), instead of capture_audit.CHUNK (20).
+        per_call = scan_questions_per_call(plan)
+        self.contra = capture_audit.make_judge(cfg, chunk=per_call)
 
     def install(self, rows):
         import embed
