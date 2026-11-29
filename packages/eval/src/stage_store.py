@@ -83,6 +83,9 @@ class StageStore:
         self.dsn, self.host = dsn, host
         self.adapt, _ = p.adapters(cfg, self.paid, worker_factory=broker.worker_factory)
         self.judge = make_actor_judge(cfg, paid=self.paid)
+        import capture_audit
+        # #66: the canon contradiction judge; default transport = the runner-installed counting Jev transport
+        self.contra = capture_audit.make_judge(cfg)
 
     def install(self, rows):
         import embed
@@ -145,6 +148,30 @@ class StageStore:
         out = dd.run_digestion(self.dsn, unit_id, self.judge, domain=domain, maintenance=None, workers=1,
                                same=self.adapt['same'], embed_fn=self.adapt['embed_fn'])
         return {k: out.get(k) for k in ('decisions', 'absorbed', 'held', 'status') if isinstance(out, dict) and k in out} or {'done': True}
+
+    def scan(self, unit_id):
+        # #66 (event contract §5, schema-delta leaf-level scan): compare this unit's new canon with nearby canon.
+        # Contradictions stay in the canon and are queued (canon_contradiction); default vs exception -> canon_exception.
+        # Source review is off on this path (no source provider configured): any found contradiction is only queued.
+        import store_pg as pg
+        from subject_contract import unit_first_metadata
+        self.paid.scope = unit_id
+        with unit_first_metadata():
+            return pg.scan_contradictions(self.dsn, unit_id, self.contra)
+
+    def audit(self):
+        # p2-s6-2 lesson: found / path_ok alone hid an all-rejected ledger; the report shows the states too
+        import store_pg as pg
+        with pg.connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute('select state::text, count(*) from knowledge.ledger_entry where host_id=%s group by 1', (self.host,))
+            ledger = dict(cur.fetchall())
+            cur.execute('''select q.rule_id, q.status::text, count(*) from knowledge.confirmation_queue q
+                join knowledge.ledger_entry e on e.entry_id = q.entry_id where e.host_id=%s group by 1, 2''', (self.host,))
+            queue = {f'{r}/{st}': n for r, st, n in cur.fetchall()}
+            cur.execute('''select count(*), count(*) filter (where (source->>'possible_duplicate')::boolean)
+                from knowledge.fragment where host_id=%s and active''', (self.host,))
+            fragments, dup = cur.fetchone()
+        return {'ledger': ledger, 'queue': queue, 'fragments_active': fragments, 'possible_duplicate': dup}
 
     def find(self, text, k):
         import store_pg as pg
