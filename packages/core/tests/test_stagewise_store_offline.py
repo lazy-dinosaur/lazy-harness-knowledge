@@ -31,6 +31,10 @@ class FakeStore:
         self.facts[uid] = fact; return 'e-' + uid
     def digest(self, uid, domain):
         self.digested.append((uid, domain)); return {'decision': 'new'}
+    def scan(self, uid):
+        self.scanned = getattr(self, 'scanned', []) + [uid]; return {'scanned': 1, 'contradictions': 0, 'evidence_needed': 0}
+    def audit(self):
+        return {'ledger': {}}
     def find(self, text, k):
         return [{'unit_id': u, 'domain': f['domain'], 'subject': '주문서', 'fact': f['fact']} for u, f in self.facts.items() if f['fact'] == text]
 
@@ -39,7 +43,9 @@ class StoreStage(unittest.TestCase):
     def test_stores_passed_facts_and_refinds_them(self):
         st = FakeStore()
         rep = sw.run_store(st, *reports(), host='h')
-        self.assertEqual(rep['summary'], {'stored': 2, 'found': 2, 'path_ok': 2, 'not_stored': 1})
+        self.assertEqual(rep['summary'], {'stored': 2, 'found': 2, 'path_ok': 2, 'not_stored': 1,
+                                          'contradictions': 0, 'evidence_needed': 0})
+        self.assertEqual(st.scanned, ['u1', 'u3'])
         self.assertEqual(st.digested, [('u1', '주문'), ('u3', '주문')])
         self.assertEqual([r['subject']['name'] for r in st.rows], ['주문서', '주문서'])
 

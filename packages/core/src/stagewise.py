@@ -589,6 +589,10 @@ def run_store(store, ground_report, place_report, extract_report, *, host, out=N
       install(rows) -> {unit_id: hold_reason}      register domain / subject / aliases / vectors exactly as placed
       record(unit_id, fact) -> entry_id | None    write one fact (no domain re-routing: the placed domain is final)
       digest(unit_id, domain) -> dict             merge / contradiction / supersede inside that domain
+      scan(unit_id) -> {scanned, contradictions, evidence_needed}   canon contradiction check after digestion
+          (event contract §5; schema-delta leaf-level scan: same subject + same condition; defaults vs exceptions
+          are exception hints, contradictions go to the confirmation queue and stay in the canon)
+      audit() -> dict                             ledger states, queue counts, possible duplicates (report only)
       find(text, k) -> [{unit_id, domain, subject, fact}]   re-find by the fact text
     Domain and subject come from the stage-2/3 place report as passed by the user; nothing here re-decides them.
     """
@@ -611,15 +615,20 @@ def run_store(store, ground_report, place_report, extract_report, *, host, out=N
         if not entry:
             rows.append({'unit_id': uid, 'stored': False, 'reason': 'record refused'}); continue
         digest_result = store.digest(uid, a['domain']['name'])
+        # scanned right after its own digestion: every earlier fragment (other documents and this one) is already canon,
+        # so each pair is asked once, from the newer side
+        scan_result = store.scan(uid)
         hits = store.find(a['fact']['fact'], 5) or []
         hit = next((h for h in hits if h.get('unit_id') == uid), None)
-        rows.append({'unit_id': uid, 'stored': True, 'entry_id': entry, 'digest': digest_result,
+        rows.append({'unit_id': uid, 'stored': True, 'entry_id': entry, 'digest': digest_result, 'scan': scan_result,
                      'found': hit is not None, 'rank': (hits.index(hit) + 1) if hit else None,
                      'path_ok': bool(hit) and hit.get('domain') == a['domain']['name'] and hit.get('subject') == a['subject']['name']})
     stored = [r for r in rows if r.get('stored')]
     summary = {'stored': len(stored), 'found': sum(r['found'] for r in stored), 'path_ok': sum(r['path_ok'] for r in stored),
-               'not_stored': len(rows) - len(stored)}
-    report = _sealed({'version': VERSION, 'stage': 'store', 'host': host, 'ground_sha': ground_report['sha'], 'rows': rows, 'summary': summary})
+               'not_stored': len(rows) - len(stored),
+               'contradictions': sum((r.get('scan') or {}).get('contradictions', 0) for r in stored),
+               'evidence_needed': sum((r.get('scan') or {}).get('evidence_needed', 0) for r in stored)}
+    report = _sealed({'version': VERSION, 'stage': 'store', 'host': host, 'ground_sha': ground_report['sha'], 'rows': rows, 'summary': summary, 'audit': store.audit()})
     if out is not None:
         save(Path(out) / 'store.json', report)
     return report
