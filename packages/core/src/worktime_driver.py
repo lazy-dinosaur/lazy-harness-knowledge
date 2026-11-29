@@ -71,6 +71,19 @@ def pending_rewrites(facts):
     return out
 
 
+def _host_nearest(dsn, host, fact, vector=None, mode=None, limit=5):
+    """Whole-host nearest records for an excerpt: hybrid with the precomputed vector, text when the service is down."""
+    import embed
+    if mode != 'text':
+        try:
+            found = store_pg.search(dsn, host, fact['fact'], limit=limit, mode='hybrid', expand=False, vector=vector)
+            if not any(h.get('warning') for h in found):
+                return [{'id': str(h['id']), 'text': h['text']} for h in found]
+        except embed.EmbeddingUnavailable:
+            pass
+    return [{'id': str(h['id']), 'text': h['text']} for h in store_pg.search(dsn, host, fact['fact'], limit=limit, mode='text', expand=False)]
+
+
 def existing_excerpt(dsn, host, fact, pending=None, vector=None, mode=None):
     """vector: a precomputed query vector (no service call); mode 'text': the embedding service was down when the
     digestion judged, so the excerpt is rebuilt the text-fallback way (same prefix)."""
@@ -82,6 +95,12 @@ def existing_excerpt(dsn, host, fact, pending=None, vector=None, mode=None):
                 and subject_id=%s and active order by updated_at desc limit 200''',
                 (host, fact['_domain'], hit['subject_id'] if hit else None))
             hits = [{'id': r[0], 'text': r[1]} for r in cur.fetchall()]
+        # User 2026-11-14: digestion's duplicate re-check also sees the whole-host nearest records (the same top-5 the
+        # record-time check uses), so the same meaning written under another subject is not missed. Shown first; a
+        # cross-subject duplicate is only flagged (contra06), it cannot merge into another subject's fragment.
+        near = _host_nearest(dsn, host, fact, vector, mode)
+        same = {h['id'] for h in hits}
+        hits = [h for h in near if h['id'] not in same] + hits
     elif mode == "text":
         hits = [{**h, "warning": "embedding service unavailable; text fallback"}
                 for h in store_pg.search(dsn, host, fact["fact"], limit=5, mode="text", expand=False)]
