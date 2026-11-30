@@ -255,7 +255,12 @@ def run(plan, *, dry, ports_factory, out_dir=None, broker=None, store_db=None, s
                         write = sw.approve(write, plan['write_approval'])
                     home = sw._home(extract)
                     try:
-                        report = sw.run_ground(ports, write, place, extract, home=home)
+                        resume_rows = {}
+                        if resuming:
+                            for f in sorted(out.glob('stage5-row-%s-*.json' % rid)):
+                                saved = load(f); resume_rows[saved['unit_id']] = saved
+                        report = sw.run_ground(ports, write, place, extract, home=home, resume_rows=resume_rows,
+                                               on_row=lambda row, rid=rid: save(out / ('stage5-row-%s-%s.json' % (rid, row['unit_id'])), row))
                     finally:
                         shutil.rmtree(home, True)
                     save(done, report)

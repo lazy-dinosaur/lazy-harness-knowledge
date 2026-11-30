@@ -35,7 +35,7 @@ class GroundStage(unittest.TestCase):
             seen = {}; scratch = d/'scratch'
             def fake_home(extract):
                 scratch.mkdir(); return scratch
-            def fake_ground(ports, write, place, extract, home=None):
+            def fake_ground(ports, write, place, extract, home=None, resume_rows=None, on_row=None):
                 seen.update(w=write.get('approval'), p=place.get('approval'), home=home)
                 return {'sha': 'g1', 'stage': 'ground'}
             with patch.object(sw, '_home', fake_home), patch.object(sw, 'run_ground', fake_ground):
