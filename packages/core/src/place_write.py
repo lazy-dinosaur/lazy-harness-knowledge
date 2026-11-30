@@ -36,7 +36,7 @@ JUDGE_TASK = ('target_expression은 원문(제목/heading 포함)에 글자 그�
     '단위 하나 = 저장할 지식 한 가지(규칙 하나, 동작 하나, 결정 하나, 사실 하나)다. '
     '단위가 아닌 것: 제목만 있는 줄, Status/Layer/Scope/Aliases 같은 메타데이터, Related records 같은 관련 기록 목록, '
     '날짜·변경 메모, Record completion 같은 기록 절차 안내. 목록 항목이 여러 개면 항목마다 따로 단위로 나누고, '
-    '한 항목에 규칙이 둘이면 둘로 나눈다. 여러 줄 블록을 통째로 한 단위로 넣지 않는다. '
+    '한 항목에 규칙이 둘이면 둘로 나눈다. 한 항목이 공통 머리말 뒤에 조건·경우마다 다른 결과를 나열하면(;·/ 등으로 이어진 경우별 규칙) 경우마다 단위를 나눈다. 각 단위 content는 그 경우 부분만 원문 그대로이고, 공통 머리말은 controller가 맥락으로 붙인다. 나열된 경우를 하나로 요약하거나 한 단위에 몰지 않는다. 여러 줄 블록을 통째로 한 단위로 넣지 않는다. '
     'source_ranges는 [[시작줄,끝줄], ...] 형태의 목록의 목록이고 줄 번호는 1부터 시작하는 정수다(한 줄이면 [[15,15]]). '
     'target_expression(대상 표현)은 아래 DDD 기준의 소유 엔티티를 문서 안(제목 포함)에 나온 표현 그대로 꺼낸다: 정책→그 정책을 가진 대상, '
     '동작/과정→그것을 하는 대상, 부분→전체, 테스트/기록→보호받는 대상. 원문에 없는 대상은 만들지 않는다. '
@@ -192,6 +192,76 @@ def source_ranges(value, text):
     except ValueError as exc: raise SourceRangeError(str(exc)) from exc
 
 
+# #78 (user "a로 가자", 2026-11-14): a unit that lists per-case results on one line (D03 22: four room types in one
+# unit) was summarised away at writing. Code owns only the structural shape: top-level ';' segments outside backticks.
+ENUMERATION_MIN = 3
+
+
+def enumeration_segments(content):
+    """Top-level ';'-separated segments of a content string, ignoring ';' inside backtick code spans."""
+    out, buf, tick = [], [], False
+    for ch in content:
+        if ch == '`':
+            tick = not tick
+        if ch == ';' and not tick:
+            out.append(''.join(buf)); buf = []
+        else:
+            buf.append(ch)
+    out.append(''.join(buf))
+    return [seg.strip() for seg in out if seg.strip()]
+
+
+def enumeration_unsplit(item):
+    rng = item.get('source_ranges') or []
+    if item.get('range_invalid') or item.get('content_ungrounded') or item.get('judge_partial') or len(rng) != 1:
+        return False
+    return len(enumeration_segments(item.get('content') or '')) >= ENUMERATION_MIN
+
+
+def inherit_inline_lead(item, text):
+    """A unit quoting only part of one line keeps that line's lead-in up to its first ':' as verbatim context."""
+    rng = item.get('source_ranges') or []
+    content = (item.get('content') or '').strip()
+    if item.get('judge_partial') or item.get('range_invalid') or len(rng) != 1 or rng[0][0] != rng[0][1] or not content:
+        return item
+    n = rng[0][0]; line = text.splitlines()[n - 1]
+    at = line.find(content); colon = line.find(':')
+    if at < 0 or content == line.strip() or colon < 0 or colon >= at:
+        return item
+    lead = line[:colon + 1].strip()
+    if not lead or lead in content:
+        return item
+    context = list(item.get('inherited_context') or [])
+    if any(c.get('line') == n and c.get('quote') == lead for c in context):
+        return item
+    return dict(item, inherited_context=sorted(context + [{'line': n, 'quote': lead}], key=lambda c: c['line']))
+
+
+def resplit_enumerations(ports, key, text, items, *, origin, migration):
+    """One re-extraction of a flagged line with feedback; kept as is (flag stays) unless every new unit is clean."""
+    lines = text.splitlines(); out = []
+    for item in items:
+        if not enumeration_unsplit(item):
+            out.append(item); continue
+        n = item['source_ranges'][0][0]
+        packet = {'source': lines[n - 1] + '\n', 'source_start': n, 'chunk_range': [n, n],
+                  'context': {'document_title': '', 'heading_path': [], 'feedback': 'E_ENUMERATION: this line lists per-case rules '
+                              'in one unit; split it into one unit per case, each content a verbatim part of the line'},
+                  'origin': origin, 'migration': migration}
+        try:
+            answer = role_call(ports, 'extract', f'judge-resplit-{key}-{n}', packet, JUDGE_TASK)
+            new = judge_items(answer, text) if isinstance(answer, dict) and not answer.get('partial') else []
+        except (ValueError, ModelOutputInvalid, Stop):
+            new = []
+        clean = (len(new) >= 2 and all(not x.get('range_invalid') and not x.get('content_ungrounded') and not x.get('enumeration_unsplit')
+                                       and x['source_ranges'] == [[n, n]] for x in new))
+        if clean:
+            out.extend(dict(x, resplit_from={'line': n, 'content': item['content']}) for x in new)
+        else:
+            out.append(dict(item, resplit_attempt={'line': n, 'accepted': False}))
+    return out
+
+
 def extraction_content_error(item, text):
     """Code-owned source fidelity, not semantic paraphrase or model authority."""
     try:
@@ -299,6 +369,7 @@ def judge_items(answer, text):
         if not item.get('range_invalid'):
             failure = extraction_content_error(item,text)
             if failure: item['content_ungrounded'] = failure
+        if enumeration_unsplit(item): item['enumeration_unsplit'] = True
         out.append(item)
     return out
 
@@ -383,7 +454,8 @@ def judge_input(ports: Ports, key: str, text: str, *, origin: str, migration: bo
                 seen.add(fingerprint)
             merged.append(item)
     # #24 audit: keep each list item's parent introducer (e.g. 'Must not:') with the unit.
-    return [inherit_list_introducers(item, text) for item in reextract_ungrounded_targets(ports, key, text, merged)]
+    merged = resplit_enumerations(ports, key, text, reextract_ungrounded_targets(ports, key, text, merged), origin=origin, migration=migration)
+    return [inherit_inline_lead(inherit_list_introducers(item, text), text) for item in merged]
 
 
 def reextract_ungrounded_targets(ports, key, text, items):
