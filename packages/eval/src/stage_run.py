@@ -272,7 +272,13 @@ def run(plan, *, dry, ports_factory, out_dir=None, broker=None, store_db=None, s
                     place = load(Path(plan['places'][rid]))
                     if not place.get('approval'):
                         place = sw.approve(place, plan['place_approval'])
-                    report = sw.run_write(ports, place, load(Path(path)))
+                    # per-unit resume (p2-ov-write-2 defect): each finished unit is saved; a resumed run reuses them
+                    resume_rows = {}
+                    if resuming:
+                        for f in sorted(out.glob('stage4-row-%s-*.json' % rid)):
+                            saved = load(f); resume_rows[saved['unit_id']] = saved
+                    report = sw.run_write(ports, place, load(Path(path)), resume_rows=resume_rows,
+                                          on_row=lambda row, rid=rid: save(out / ('stage4-row-%s-%s.json' % (rid, row['unit_id'])), row))
                     save(done, report)
                 reports[rid] = report['sha']
         else:

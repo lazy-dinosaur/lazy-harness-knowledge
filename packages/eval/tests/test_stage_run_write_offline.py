@@ -36,7 +36,7 @@ class WriteStage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d); files(d)
             seen = []
-            def fake_write(ports, place, extract, out=None):
+            def fake_write(ports, place, extract, out=None, resume_rows=None, on_row=None):
                 seen.append((place['r'], place.get('approval'), extract['r']))
                 return {'sha': 'w-' + place['r'], 'stage': 'write'}
             with patch.object(sw, 'run_write', fake_write):
