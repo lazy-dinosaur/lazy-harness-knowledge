@@ -173,8 +173,17 @@ def validate_output(value, stage, bounds, *, permit_kind=False):
     if 'keywords' in value and (not isinstance(value['keywords'], list) or any(not isinstance(k, str) or not k.strip() for k in value['keywords'])):
         raise WriterFailure('E_WRITER_OUTPUT', 'invalid keywords', retryable=True)
     if 'source_ranges' in value and (not isinstance(value['source_ranges'], list) or
-            any(not isinstance(row, list) or len(row) != 2 or any(type(n) is not int for n in row) for row in value['source_ranges']) or value['source_ranges'] != bounds):
+            any(not isinstance(row, list) or len(row) != 2 or any(type(n) is not int for n in row) for row in value['source_ranges'])):
         raise WriterFailure('E_WRITER_RANGE', 'worker cannot change source ranges', retryable=True)
+    if 'source_ranges' in value and value['source_ranges'] != bounds:
+        # #78 (p2-ov-ground-1 D06): a unit that carries its list introducer as an extra range was failed when the writer cited
+        # only the item line. Ranges are code-owned: a non-empty subset of the unit bounds is replaced by the bounds; any line
+        # outside the unit still fails.
+        cited = {n for a, b in value['source_ranges'] for n in range(a, b + 1)}
+        own = {n for a, b in bounds for n in range(a, b + 1)}
+        if not cited or not cited <= own:
+            raise WriterFailure('E_WRITER_RANGE', 'worker cannot change source ranges', retryable=True)
+        value = dict(value, source_ranges=[list(r) for r in bounds])
     return {k: value[k] for k in OUTPUT_FIELDS if k in value}
 
 

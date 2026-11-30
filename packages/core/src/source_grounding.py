@@ -238,6 +238,11 @@ def check_many(facts, source, ask=None, threshold=THRESHOLD, name_cache=None, *,
             offenders = offending_names(result['candidate_names'], source, result['name_check_sentence'], ask, threshold)
             result['q2']['offending_names'] = offenders
             result['leaked_sentence_names'] = sorted(set(result['leaked_sentence_names'] + offenders))
+            if not offenders:
+                # #78 (p2-ov-ground-1 D06): the sentence-level question said 'unverified names' but the per-name check found
+                # none; an unexplained hold lost correct sentences. Recorded as advice; a named offender still holds.
+                result['q2'].update(status='advice-no-offender')
+                continue
             result['errors'].append({'code':'E_SENTENCE_NAMES_UNGROUNDED', 'where':'fact',
                 'detail':'Q2: new or unverified names in original document', 'names':offenders})
             result['sentence']['status'] = 'held'

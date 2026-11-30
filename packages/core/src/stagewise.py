@@ -524,7 +524,7 @@ UNIT_SCOPE_DIRECTIVE = ('E_UNIT_SCOPE: the sentence adds content that its own un
 
 
 def run_ground(ports, write_report, place_report, extract_report, *, out=None, home=None, modality_veto=False,
-               imported_check=True, imported_veto=False, unit_scope_check=True):
+               imported_check=True, imported_veto=False, unit_scope_check=True, resume_rows=None, on_row=None):
     """Stage 5: whole-document Q1/Q2 (source_grounding.check_many) with the pipeline's single rewrite (do_ground)."""
     from source_grounding import check_many, repair_citations
     baseline_ports(ports)
@@ -537,6 +537,8 @@ def run_ground(ports, write_report, place_report, extract_report, *, out=None, h
     for row in write_report['rows']:
         if row.get('held'):
             rows.append({'unit_id': row['unit_id'], 'held': row['held']}); continue
+        if resume_rows and row['unit_id'] in resume_rows:
+            rows.append(copy.deepcopy(resume_rows[row['unit_id']])); continue  # per-unit resume (#78)
         unit = units[row['unit_id']]; placement = places[row['unit_id']]['trace']; text = extract_report['sources'][row['record_id']]
         record = _record(extract_report, row['record_id']); written = row['written']
 
@@ -608,6 +610,8 @@ def run_ground(ports, write_report, place_report, extract_report, *, out=None, h
         if advice:
             result['modality_advice'] = dict(advice)
         rows.append(result)
+        if on_row is not None:
+            on_row(result)
     report = _sealed({'version': VERSION, 'stage': 'ground', 'write_sha': write_report['sha'], 'rows': rows})
     if out is not None:
         save(Path(out) / 'ground.json', report)
