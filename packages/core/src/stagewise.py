@@ -105,7 +105,7 @@ def run_extract(ports, records, *, host, out=None):
             unit = dict(copy.deepcopy(item), host_id=host, unit_id=ident, record_id=record['record_id'], index=index)
             if item.get('source_ranges'):
                 unit['source_text'] = '\n'.join('\n'.join(text.splitlines()[a - 1:b]) for a, b in item['source_ranges'])
-            flags = [k for k in ('judge_partial', 'range_invalid', 'target_ungrounded', 'content_ungrounded') if item.get(k)]
+            flags = [k for k in ('judge_partial', 'range_invalid', 'target_ungrounded', 'content_ungrounded', 'enumeration_unsplit') if item.get(k)]
             rows.append({'record_id': record['record_id'], 'index': index, 'unit': unit, 'flags': flags})
     report = _sealed({'version': VERSION, 'stage': 'extract', 'host': host,
                       'records': [{k: r[k] for k in ('record_id', 'path', 'sha256')} for r in records],
