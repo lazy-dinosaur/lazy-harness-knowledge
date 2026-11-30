@@ -1590,6 +1590,23 @@ def resubmit(dsn, entry_id, actor="luna", limit=2):
         return {"status": "proposed", "supplement_count": entry["supplement_count"] + 1}
 
 
+# User 2026-11-14 ("a로 가봐", after p2-ov-store-1): an add the judge leans to call already known (is_new < 0.5) is
+# still recorded (contra06) but flagged possible_duplicate so the cleanup (#69) gets it as a candidate; before, only
+# a certain duplicate (< DUP_SKIP_MAX 0.1) was flagged and same-rule pairs from two documents (0.22-0.33) were lost.
+POSSIBLE_DUP_MAX = 0.5
+
+
+def _leans_duplicate(packet, answers):
+    """True when the record-need judgement says duplicate or leans to it (is_new below POSSIBLE_DUP_MAX)."""
+    if not packet or answers is None:
+        return False
+    if isinstance(answers, str):
+        answers = json.loads(answers)
+    decided = runner.decide(packet, answers, operation="add")
+    value = (decided.get("per_question", {}).get("is_new") or {}).get("value")
+    return decided["combined"] == "duplicate_skip" or (isinstance(value, (int, float)) and value < POSSIBLE_DUP_MAX)
+
+
 def _command(decision, operation, packet=None):
     """schema-delta '사용자에게 묻는 것은 모순뿐': a ledger record is the user's command. update/deprecate apply
     unless Jev is sure it changes nothing (duplicate); no 'is it right?' review.
@@ -2920,10 +2937,9 @@ def digest(dsn, unit_id, apply=False, fixtures=None, *, domain=None):
                                                          "judgement_body": {**entry["judgement_body"], "facts": facts_now}},
                                                         old["fact_index"], fact.get("keywords", []),
                                                         [old["receipt_id"], receipt_id], store.now(), next_seq(cur, entry["host_id"], domain))
-                        if ((old.get("packet") and old.get("answers") is not None and  # the worktime judge said duplicate
-                             runner.decide(old["packet"], old["answers"], operation="add")["combined"] == "duplicate_skip") or
-                                runner.decide(fixture["packet"], fixture["answers"], operation="add")["combined"] == "duplicate_skip"):
-                            fragment["source"]["possible_duplicate"] = True  # the judge said duplicate; cleanup merges
+                        if (_leans_duplicate(old.get("packet"), old.get("answers")) or  # worktime judge
+                                _leans_duplicate(fixture["packet"], fixture["answers"])):  # digestion judge
+                            fragment["source"]["possible_duplicate"] = True  # contra06: kept, flagged; cleanup (#69) merges
                         ref = fragment["id"]
                         cur.execute("""insert into knowledge.fragment(id,host_id,alias,domain,seq,text,keywords,kind,group_id,
                                     revision,active,confidence,source,valid_from,superseded_at,subject_id,form)
