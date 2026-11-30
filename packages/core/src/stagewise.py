@@ -467,16 +467,20 @@ def _record(extract_report, rid):
     return next(r for r in extract_report['records'] if r['record_id'] == rid)
 
 
-def run_write(ports, place_report, extract_report, *, out=None):
+def run_write(ports, place_report, extract_report, *, out=None, resume_rows=None, on_row=None):
     """Stage 4: first writing of each placed unit, then Jev kind + source-modality review (place_write.run do_write)."""
     baseline_ports(ports)
     _approved(extract_report, 'extract'); _approved(place_report, 'place')
     _need(place_report['extract_sha'] == extract_report['sha'], 'place report is not from this extract report')
     units = {r['unit']['unit_id']: r['unit'] for r in extract_report['rows']}
+    # resume_rows: {unit_id: row} written by an earlier attempt of the same run (on_row saved them); reused, never re-sent
+    # (p2-ov-write-2: without it every resume re-wrote the document from its first unit).
     rows = []
     for row in place_report['rows']:
         if row.get('held'):
             rows.append({'unit_id': row['unit_id'], 'held': row['held']}); continue
+        if resume_rows and row['unit_id'] in resume_rows:
+            rows.append(copy.deepcopy(resume_rows[row['unit_id']])); continue
         unit = units[row['unit_id']]; placement = row['trace']; text = extract_report['sources'][row['record_id']]
         packet = copy.deepcopy({'source': text, 'unit': unit, 'chosen_domain': placement['domain']['chosen'], 'chosen_subject': placement['subject']['chosen']})
         try:
@@ -492,6 +496,8 @@ def run_write(ports, place_report, extract_report, *, out=None):
                      'fact': written['answer'].get('fact'), 'kind': written['answer'].get('kind'),
                      'modality': {'accepted': modality.get('accepted'), 'mode': (modality.get('source_intent') or {}).get('mode'),
                                   'fidelity': (modality.get('fidelity') or {}).get('accepted')}, 'held': None})
+        if on_row is not None:
+            on_row(rows[-1])
     report = _sealed({'version': VERSION, 'stage': 'write', 'place_sha': place_report['sha'], 'extract_sha': extract_report['sha'], 'rows': rows})
     if out is not None:
         save(Path(out) / 'write.json', report)
