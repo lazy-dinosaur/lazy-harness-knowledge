@@ -1593,7 +1593,9 @@ def resubmit(dsn, entry_id, actor="luna", limit=2):
 # User 2026-11-14 ("a로 가봐", after p2-ov-store-1): an add the judge leans to call already known (is_new < 0.5) is
 # still recorded (contra06) but flagged possible_duplicate so the cleanup (#69) gets it as a candidate; before, only
 # a certain duplicate (< DUP_SKIP_MAX 0.1) was flagged and same-rule pairs from two documents (0.22-0.33) were lost.
-POSSIBLE_DUP_MAX = 0.5
+# #78 (user "추천대로 가봐", 2026-11-14): 0.35 kept all 11 agent-labelled true duplicates of p2-ov-store-1 (scores
+# 0.06-0.32) and flags 32 instead of 49 of 111; 0.35 is also the start of the judge review band.
+POSSIBLE_DUP_MAX = 0.35
 
 
 def _leans_duplicate(packet, answers):
@@ -1649,6 +1651,11 @@ SCOPE_Q = ("state.fact 와 items[{i}] 중 한쪽의 적용 범위가 다른 쪽�
 # astra choice review P2: a 3-option choice is not a yes/no score -- the most likely option wins when it reaches
 # CHOICE_KEEP (calibrate with contra07 controls and real01); below it a scan finds nothing and a recheck keeps the pair
 CHOICE_KEEP = 0.5
+# #78 (user "추천대로 가봐"): an exception picked by the one-shot choice moved with the batch size (3 -> 9 hints on
+# the same data); like a contradiction it is now confirmed by a strict yes/no question.
+EXC_CONFIRM_Q = ("items[{i}] 가 state.fact 의 예외인가? 예외는 두 사실이 같은 대상의 같은 속성(같은 동작·같은 값)을 말하고, "
+                 "한쪽이 조건 없는 기본 규칙이며 다른 쪽이 특정 조건에서만 그 기본을 다르게 정하는 경우다. "
+                 "다른 속성·다른 동작을 말하거나, 둘이 그냥 함께 성립하는 별개 규칙이면 아니다.")
 SCOPE_CHOICES = {
     "contradiction": ("모순: 두 사실이 같은 대상의 같은 속성(같은 동작·같은 값)을 말하고, 넓은 쪽 사실이 좁은 쪽의 그 경우(그 조건의 "
                       "상황)를 문장 안에서 직접 언급하며, 그 경우에 두 사실이 동시에 참일 수 없다(예: 'WRITING 행은 열 수 없다' 와 "
@@ -1818,6 +1825,14 @@ def _scoped(judge, own, others, exc=True, return_unsure=False):
             candidates.append(o)
         elif top == "exception" and exc:
             found_exc.append(o)
+    if found_exc:  # #78: the strict yes/no question confirms an exception hint too
+        answers = judge({"fact": own}, [o["shown"] for o in found_exc], EXC_CONFIRM_Q)
+        kept = []
+        for o, a in _judged(found_exc, answers):
+            o["exc_confirm"] = _strict_noul(a)
+            if o["exc_confirm"] >= CONTRA_KEEP:
+                kept.append(o)
+        found_exc = kept
     contra = []
     if candidates:  # stage 2: the strict yes/no question confirms (missing/NaN fails)
         answers = judge({"fact": own}, [o["shown"] for o in candidates], SCOPE_Q)

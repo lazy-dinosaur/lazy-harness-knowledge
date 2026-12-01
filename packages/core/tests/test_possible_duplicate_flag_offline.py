@@ -16,8 +16,8 @@ class LeansDuplicate(unittest.TestCase):
         packet = {'template_id': 'record-need'}
         self.assertTrue(store_pg._leans_duplicate(packet, answers(0.05)))   # certain duplicate (as before)
         self.assertTrue(store_pg._leans_duplicate(packet, answers(0.22)))   # leans duplicate (p2-ov-store-1 pairs)
-        self.assertTrue(store_pg._leans_duplicate(packet, answers(0.49)))
-        self.assertFalse(store_pg._leans_duplicate(packet, answers(0.5)))
+        self.assertTrue(store_pg._leans_duplicate(packet, answers(0.34)))
+        self.assertFalse(store_pg._leans_duplicate(packet, answers(0.35)))
         self.assertFalse(store_pg._leans_duplicate(packet, answers(0.86)))
 
     def test_missing_judgement_is_not_a_flag(self):
