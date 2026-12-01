@@ -118,6 +118,21 @@ def run_extract(ports, records, *, host, out=None):
 
 # ---------------------------------------------------------------- stages 2-3: domain and subject placement
 
+def document_domain(rows, record_id):
+    """The existing domain most placed units of this document went to so far (p2-s7-2, user option A): at least two
+    units and a strict lead over the next domain; None otherwise. Held rows do not count."""
+    counts = {}
+    for r in rows:
+        chosen = (r.get('domain') or {}).get('chosen') if r.get('record_id') == record_id and not r.get('held') else None
+        name = chosen.get('name') if isinstance(chosen, dict) else chosen  # report rows carry the name only
+        if isinstance(name, str) and name:
+            counts[name] = counts.get(name, 0) + 1
+    top = sorted(counts.items(), key=lambda kv: -kv[1])[:2]
+    if top and top[0][1] >= 2 and (len(top) == 1 or top[0][1] > top[1][1]):
+        return top[0][0]
+    return None
+
+
 def run_place(ports, extract_report, base, *, out=None, top_k=5, on_row=None, skip_units=None, second_pass=False, upper_grouping=False,
               one_home=False, resume_rows=None, warrant=False, refresh_descriptions=False, co_grouping=False):
     """Stages 2 (domain) and 3 (subject) from a user-passed extract report and a named snapshot.
@@ -329,6 +344,9 @@ def run_place(ports, extract_report, base, *, out=None, top_k=5, on_row=None, sk
         held = None
         home = w.cross_domain_home(unit, domains, subjects, ports, counts=counts, approved=approved_homes) if one_home and not forced else None
         uports = replace(ports, reserved_names=frozenset(g['name'] for g in groupings)) if groupings else ports
+        majority = document_domain(rows, row['record_id'])
+        if majority:
+            uports = replace(uports, document_domain=majority)
         for kind in ('domain', 'subject'):
             if kind == 'domain' and forced:
                 # warrant: the domain created from repeated proposals; only the subject step runs
