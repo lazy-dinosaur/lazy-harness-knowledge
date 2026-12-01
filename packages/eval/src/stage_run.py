@@ -42,8 +42,8 @@ def _num(value, name):
 
 def check_plan(plan, *, dry):
     """Refuse an under-specified or over-budget plan before any effect."""
-    if plan.get('stage') not in ('extract', 'place', 'write', 'ground', 'store'):
-        raise Stop('plan: stage must be extract, place, write, ground or store')
+    if plan.get('stage') not in ('extract', 'place', 'write', 'ground', 'store', 'read'):
+        raise Stop('plan: stage must be extract, place, write, ground, store or read')
     if not isinstance(plan.get('run'), str) or not plan['run'].strip():
         raise Stop('plan: run name required')
     if not plan.get('records'):
@@ -61,6 +61,8 @@ def check_plan(plan, *, dry):
         raise Stop('plan: a paid run needs the user approval reference')
     if plan['stage'] == 'place' and (not plan.get('extracts') or not plan.get('base')):
         raise Stop('plan: place needs approved extracts and a base snapshot')
+    if plan['stage'] == 'read' and (not plan.get('questions') or not plan.get('restore_dump')):
+        raise Stop('plan: read needs the approved questions and the stored DB dump')
     if plan['stage'] == 'store':
         recs = set(plan.get('extracts') or {})
         if not recs or set(plan.get('places') or {}) != recs or set(plan.get('grounds') or {}) != recs:
@@ -222,6 +224,21 @@ def run(plan, *, dry, ports_factory, out_dir=None, broker=None, store_db=None, s
             for rec in load_records(plan):
                 report = sw.run_extract(ports, [rec], host=plan.get('host', 'knowledge-local'))
                 save(out / ('stage1-extract-%s.json' % rec['record_id']), report); reports[rec['record_id']] = report['sha']
+        elif plan['stage'] == 'read':
+            # Stage 7 reading check (user option A): the approved questions against the stored knowledge (restored dump).
+            import stage_store, stage_read, brief, config, worker_tools
+            questions = load(Path(plan['questions']))
+            if questions.get('status') != 'approved':
+                raise Stop('read: questions are not user-approved')
+            ask = stage_read.ask_in_threes(worker_tools.make_ask(config.require('jev_api_key', 'jev_base_url', 'jev_model')))
+            def runner(prompt, cwd):
+                broker.admit('sdk')
+                return brief.pi_runner(prompt, cwd)
+            host = plan.get('host', 'knowledge-local')
+            with (store_db or stage_store.fresh_db)(plan, out) as dsn:
+                report = stage_read.run_read(questions['questions'], lambda q: brief.brief(dsn, host, q, [q], ask, runner=runner)['brief'], ask)
+            save(out / 'stage7-read.json', report)
+            reports['read'] = {'covered': report['covered'], 'total': report['total']}
         elif plan['stage'] == 'store':
             # Stage 6 (user option A): store the user-passed stage-5 facts in a fresh owned local Postgres and re-find them.
             import stage_store
