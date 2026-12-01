@@ -26,6 +26,13 @@ PLAIN_ACRONYMS = {"API", "SSOT", "ADR", "SDD", "BDD", "TDD", "DDD", "UI", "UX", 
                   "URL", "ID", "JSON", "HTML", "CSS", "SQL", "HTTP", "HTTPS", "OK", "MVP", "PG", "RLS", "JWT", "OS"}
 
 
+def claim_quote_missing(claim, quote):
+    """Identifiers / code values of the claim that the evidence quote does not contain verbatim (E_CLAIM_QUOTE).
+    IF/THEN/AND/OR... are fact_form structure, not content. Shared by the ledger lint and stage 5 (#78 stage 7)."""
+    tokens = (set(BACKTICK.findall(claim)) | claim_identifiers(claim)) - FORM_OPERATORS
+    return sorted(t for t in tokens if t not in quote)
+
+
 def claim_identifiers(claim):
     tokens = {m.group(0) for m in CODE_TOKEN.finditer(claim)}
     # Uppercase-led identifiers with a digit or a hyphen/slash suffix (E5, SCEN-1, RSS/available) stay checked;
@@ -118,10 +125,8 @@ def lint(packet, denylist=()):
         claim = str(state.get("candidate_fact", state.get("statement", "")))
         # IF/THEN/AND/OR… are fact_form structure, not content: a split fact keeps the quoted words, not the operators
         # (2026-10-01 main canon split was rejected with 'IF absent from evidence_quote').
-        tokens = (set(BACKTICK.findall(claim)) | claim_identifiers(claim)) - FORM_OPERATORS
-        for token in sorted(tokens):
-            if token not in quote:
-                add("E_CLAIM_QUOTE", where + ".candidate_fact", f"{token} absent from evidence_quote")
+        for token in claim_quote_missing(claim, quote):
+            add("E_CLAIM_QUOTE", where + ".candidate_fact", f"{token} absent from evidence_quote")
     serialized = json.dumps(packet, ensure_ascii=False)
     for secret in denylist:
         if secret and secret in serialized:

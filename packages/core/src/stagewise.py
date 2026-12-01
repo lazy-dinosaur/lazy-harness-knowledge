@@ -8,6 +8,7 @@ Carry-over (Task377 D4): a stage starts from a named snapshot (domains + subject
 the user passed are promoted into the next named snapshot. Nothing here calls a provider by itself; the caller
 supplies ports (offline fakes in tests, broker-accounted production ports for a separately approved live stage).
 """
+import runner
 import copy
 import re
 from dataclasses import replace
@@ -523,6 +524,14 @@ UNIT_SCOPE_DIRECTIVE = ('E_UNIT_SCOPE: the sentence adds content that its own un
                         'this unit (its heading, table row or the sentence a pronoun refers to).')
 
 
+# p2-s7-1 (user option A, 2026-11-14): rewrite directives for the two verbatim checks (no model call).
+CODE_VALUE_DIRECTIVE = ('E_CODE_VALUE_MISSING: the sentence must contain these code values of the unit verbatim, '
+                        'exactly as written in the source (keep them in backticks): ')
+CLAIM_QUOTE_DIRECTIVE = ('E_CLAIM_QUOTE: these identifiers / code values are not in the cited source lines of this unit. '
+                         'Remove them, or the words that carry them, unless the unit lines state them; do not add context '
+                         'from other items of the document: ')
+
+
 def run_ground(ports, write_report, place_report, extract_report, *, out=None, home=None, modality_veto=False,
                imported_check=True, imported_veto=False, unit_scope_check=True, resume_rows=None, on_row=None):
     """Stage 5: whole-document Q1/Q2 (source_grounding.check_many) with the pipeline's single rewrite (do_ground)."""
@@ -555,7 +564,7 @@ def run_ground(ports, write_report, place_report, extract_report, *, out=None, h
             # p2-s4-3 R01 #1 (user option A): every `code` value of the unit must survive into the sentence (no model call).
             missing = [c for c in re.findall(r'`([^`]+)`', unit.get('content') or '') if c not in (f.get('fact') or '')]
             if missing:
-                return None, {'errors': [{'code': 'E_CODE_VALUE_MISSING', 'detail': 'source code values missing from the sentence: ' + ', '.join(missing[:5])}]}
+                return None, {'errors': [{'code': 'E_CODE_VALUE_MISSING', 'detail': CODE_VALUE_DIRECTIVE + ', '.join('`%s`' % c for c in missing[:5])}]}
             q = check_many([f], text, ports.ground or ports.ask, check_identity=False)[0]
             if not q['errors'] and imported_check:
                 # user option A after the targeted probe (1/1 caught, 0 false alarms): a condition imported from other
@@ -578,6 +587,13 @@ def run_ground(ports, write_report, place_report, extract_report, *, out=None, h
                     q['unit_scope_flag'] = True
             if not q['errors']:
                 repair_citations(f, q, text)
+                # p2-s7-1 (user option A, 2026-11-14): the ledger rejects a fact whose identifiers / code values are not in
+                # its cited lines verbatim (runner.lint E_CLAIM_QUOTE at record time) — 9-10 passed facts per pass were lost
+                # there silently. Run the same check here so the single rewrite can fix it before stage 6.
+                quote = ' / '.join(r['quote'] for r in (f.get('evidence_refs') or []) if isinstance(r, dict) and isinstance(r.get('quote'), str))
+                absent = runner.claim_quote_missing(f.get('fact') or '', quote)
+                if absent:
+                    q['errors'] = [{'code': 'E_CLAIM_QUOTE', 'detail': CLAIM_QUOTE_DIRECTIVE + ', '.join(absent[:5])}]
             return f, q
         if not written.get('answer'):
             final = {'errors': [{'code': 'E_WRITE', 'detail': written.get('error')}]}
