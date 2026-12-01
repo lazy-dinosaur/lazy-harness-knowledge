@@ -75,6 +75,9 @@ class Ports:
     shared_component_check: bool = False  # S003 review A: on in production(); hand-built ports opt in
     reserved_names: frozenset = frozenset()  # names a new domain may not take (upper-grouping names; p2-domain-place-4 defect)
     taken_subject_names: frozenset = frozenset()  # normalized names/aliases of subjects in OTHER domains (stage 3, p2-warm-4)
+    # p2-s7-2 (user option A, 2026-11-14): the existing domain most of this document's placed units went to (set by the
+    # stage runner); in the coverage .3-.7 band it replaces a hold when it is one of the band candidates.
+    document_domain: str | None = None
 
 
 def model_view(value):
@@ -1030,7 +1033,17 @@ def _place_identity_legacy(kind, unit, domain, catalog, ports, k, document=None)
                     if member>=.7:
                         existing=top
                     else:
-                        raise PlacementHeld('new domain coverage is not clearly no (<0.3)',trace)
+                        # p2-s7-1/2 (user option A, 2026-11-14): the band held 20-32 units per pass with the same proposal
+                        # shape (a near-synonym of an existing domain) and a membership answer of 0.00-0.48 even for clear
+                        # members, so the same unit went in or out from pass to pass. When the document's majority domain
+                        # is a band candidate, place the unit there (no model call); otherwise hold as before.
+                        doc=getattr(ports,'document_domain',None)
+                        band={r['candidate']:r['score'] for r in coverage if r['score']>=.3}
+                        if doc in band:
+                            existing=next(row for row in catalog if row['name']==doc)
+                            trace['coverage_band_document_domain']={'domain':doc,'coverage':band[doc]}
+                        else:
+                            raise PlacementHeld('new domain coverage is not clearly no (<0.3)',trace)
                 if not existing:
                     # Task382: no catch-all — the proposal must not contain or largely overlap ANY existing domain.
                     covered=covering_domains(proposed,working,catalog,ports,trace)
