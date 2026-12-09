@@ -118,6 +118,17 @@ def run_extract(ports, records, *, host, out=None):
 
 # ---------------------------------------------------------------- stages 2-3: domain and subject placement
 
+def document_domains(rows, record_id, minimum=2):
+    """Existing domains this document already placed at least `minimum` units in, most first (p2-s7-3, user option A)."""
+    counts = {}
+    for r in rows:
+        chosen = (r.get('domain') or {}).get('chosen') if r.get('record_id') == record_id and not r.get('held') else None
+        name = chosen.get('name') if isinstance(chosen, dict) else chosen
+        if isinstance(name, str) and name:
+            counts[name] = counts.get(name, 0) + 1
+    return tuple(n for n, c in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])) if c >= minimum)
+
+
 def document_domain(rows, record_id):
     """The existing domain most placed units of this document went to so far (p2-s7-2, user option A): at least two
     units and a strict lead over the next domain; None otherwise. Held rows do not count."""
@@ -345,8 +356,9 @@ def run_place(ports, extract_report, base, *, out=None, top_k=5, on_row=None, sk
         home = w.cross_domain_home(unit, domains, subjects, ports, counts=counts, approved=approved_homes) if one_home and not forced else None
         uports = replace(ports, reserved_names=frozenset(g['name'] for g in groupings)) if groupings else ports
         majority = document_domain(rows, row['record_id'])
-        if majority:
-            uports = replace(uports, document_domain=majority)
+        used = document_domains(rows, row['record_id'])
+        if majority or used:
+            uports = replace(uports, document_domain=majority, document_domains=used)
         for kind in ('domain', 'subject'):
             if kind == 'domain' and forced:
                 # warrant: the domain created from repeated proposals; only the subject step runs

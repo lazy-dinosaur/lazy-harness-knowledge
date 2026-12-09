@@ -78,6 +78,9 @@ class Ports:
     # p2-s7-2 (user option A, 2026-11-14): the existing domain most of this document's placed units went to (set by the
     # stage runner); in the coverage .3-.7 band it replaces a hold when it is one of the band candidates.
     document_domain: str | None = None
+    # p2-s7-3 (user option A): every existing domain this document already placed >= 2 units in (most first); a document
+    # can span two areas (S003: 디자인시스템 19 + 예약 11), so the majority alone held its 예약 units in the band.
+    document_domains: tuple = ()
 
 
 def model_view(value):
@@ -1037,9 +1040,10 @@ def _place_identity_legacy(kind, unit, domain, catalog, ports, k, document=None)
                         # shape (a near-synonym of an existing domain) and a membership answer of 0.00-0.48 even for clear
                         # members, so the same unit went in or out from pass to pass. When the document's majority domain
                         # is a band candidate, place the unit there (no model call); otherwise hold as before.
-                        doc=getattr(ports,'document_domain',None)
                         band={r['candidate']:r['score'] for r in coverage if r['score']>=.3}
-                        if doc in band:
+                        used=[d for d in [getattr(ports,'document_domain',None), *(getattr(ports,'document_domains',()) or ())] if d in band]
+                        if used:
+                            doc=max(used,key=lambda d:band[d])  # the document's domain the unit is most covered by
                             existing=next(row for row in catalog if row['name']==doc)
                             trace['coverage_band_document_domain']={'domain':doc,'coverage':band[doc]}
                         else:
