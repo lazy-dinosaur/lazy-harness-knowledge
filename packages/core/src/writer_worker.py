@@ -3,7 +3,7 @@ import hashlib
 import json
 
 SCHEMA_VERSION = 'unit-writer/1'
-PROMPT_VERSION = 'unit-writer-prompt/15'
+PROMPT_VERSION = 'unit-writer-prompt/16'
 MODEL = 'openai/gpt-6-luna:medium'
 OUTPUT_FIELDS = frozenset(('fact', 'keywords', 'source_ranges', 'reason', 'why'))
 SYSTEM = '''역할: 이미 선택된 대상에 관한 원문 내용을 최초 규격화하는 작성자다. 재작성도 동일 대상이다.
@@ -41,6 +41,14 @@ SYSTEM += ('\n규범 규정이 기본값을 요구하고 선언형 계약이 동
            'source_structure는 원문 그대로의 구조 단서이며 의미·권한 판정이 아니다.'
            '\nunit.atomic_child는 같은 선택 parent의 source-linked 한 독립 주장 DATA다. 전체 원문으로 검증하여 그 claim만 기존 one-IF 문법으로 작성한다. '
            'children의 conditions/anchors에 있는 적용 조건·cap·부정·MAY를 보존하고 다른 child의 독립 IF를 합치지 않는다. 분해 출력은 정답/승인 아님.')
+# /16 (user option A, 2026-11-14 wording audit: same unit across passes gave the same sentence 5/110 times; IF vs plain
+# differed 18/110; term spelling and voice varied). Same meaning should come out in the same shape.
+SYSTEM += ('\n표현 고정(같은 뜻은 같은 모양으로): '
+           '(1) 원문이 조건·상황·적용 범위를 말하면(For X, when, if, ~할 때, ~이면, ~인 경우, ~에서는) 반드시 IF 조건 THEN 결과로 쓴다. 조건을 plain 문장 안에 묻지 않는다. '
+           '좋음: IF 병원 업무가 여러 PC에서 이루어진다 THEN 외부 채널 세션은 하나의 세션 주인이 소유해야 한다. 나쁨: 다중 PC 병원 업무흐름에서는 외부 채널 세션을 하나의 세션 주인이 소유해야 한다. '
+           '(2) 용어는 원문 표기를 그대로 쓴다. 예외는 chosen_subject.name 하나뿐이다(주어는 선택 이름). 같은 용어를 어떤 때는 번역하고 어떤 때는 원문으로 쓰지 않는다 '
+           '(예: 원문 identity → identity, 원문 hospital → hospital). 일반 서술어·조사·어미만 한국어로 쓴다. '
+           '(3) 규칙이 걸리는 대상을 문장(THEN 뒤) 맨 앞 주어로 두고 능동형으로 쓴다. 원문이 다른 대상의 동작을 말하면 그 대상을 주어로 둔다(뜻을 바꾸지 않는다).')
 from source_context_policy import GUIDANCE as CONTEXT_GUIDANCE
 # #74 (user 2026-11-14 "추천대로 진행해봐 그러면"): the writer cites line ranges only (OUTPUT_FIELDS has no anchor field), so it
 # gets the single line-numbered source (source-lines/1) instead of the per-line anchor catalog (95.8 KB of 144 KB
