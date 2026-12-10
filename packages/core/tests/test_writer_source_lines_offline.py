@@ -24,7 +24,7 @@ class SourceLines(unittest.TestCase):
         self.assertIn('source_refs', ci)
         self.assertNotIn('select exact source-bound anchor IDs', ww.SYSTEM)
         self.assertIn('numbered source line ranges (source_ranges)', ww.SYSTEM)
-        self.assertEqual(env['promptVersion'], 'unit-writer-prompt/15')
+        self.assertEqual(env['promptVersion'], 'unit-writer-prompt/16')
 
     def test_request_stays_near_twice_the_source(self):
         p = packet(300)
