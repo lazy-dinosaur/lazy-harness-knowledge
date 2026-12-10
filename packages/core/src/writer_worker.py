@@ -106,6 +106,11 @@ def chosen(value):
     return {'name': text(value.get('name')), 'description': text(value.get('description')), 'aliases': list(aliases)}
 
 
+SOURCE_WINDOW_NOTE = ('The whole document is larger than the input budget: source and source_raw carry only these ORIGINAL lines '
+                      '(preamble, the heading chain and the section around this unit) with their original line numbers; '
+                      '… marks omitted lines. Cite original line numbers; do not infer content from omitted lines.')
+
+
 def build_request(stage, packet, input_budget):
     if stage not in ('write', 'rewrite'):
         raise WriterFailure('E_WRITER_STAGE')
@@ -148,9 +153,26 @@ def build_request(stage, packet, input_budget):
                 'selectionBinding': selection_binding, 'sourceBinding': hashlib.sha256(source.encode()).hexdigest(), 'data': data}
     envelope['inputBinding'] = digest([BINDING, envelope])
     user = json.dumps(envelope, ensure_ascii=False, allow_nan=False, sort_keys=True)
-    # Conservative UTF-8 bytes <= available input tokens; never truncate source.
-    if type(input_budget) is not int or input_budget <= 0 or len((SYSTEM + user).encode()) + 1024 > input_budget:
+    if type(input_budget) is not int or input_budget <= 0:
         raise WriterFailure('E_WRITER_BOUND', 'whole source exceeds model input budget; not truncated')
+    fits = lambda body: len((SYSTEM + body).encode()) + 1024 <= input_budget  # conservative: UTF-8 bytes as tokens
+    if not fits(user):
+        # #74 follow-up (user option A, 2026-11-14): a document over the budget is sent as a SECTION WINDOW — original
+        # lines at heading boundaries with their original numbers, never rewritten or summarised (source_window.py).
+        import source_window
+        user = None
+        for keep in source_window.candidates(source, bounds):
+            numbered, raw, spans = source_window.render(source, keep)
+            data['source'], data['source_raw'] = numbered, raw
+            data['source_window'] = {'mode': 'section', 'lines': spans, 'note': SOURCE_WINDOW_NOTE}
+            envelope['inputBinding'] = None; envelope.pop('inputBinding')
+            envelope['inputBinding'] = digest([BINDING, envelope])
+            body = json.dumps(envelope, ensure_ascii=False, allow_nan=False, sort_keys=True)
+            if fits(body):
+                user = body
+                break
+        if user is None:
+            raise WriterFailure('E_WRITER_BOUND', 'source exceeds model input budget even as a heading-section window; not truncated')
     return {'schemaVersion': SCHEMA_VERSION, 'binding': BINDING, 'stage': stage,
             'sourceBinding': envelope['sourceBinding'], 'inputBinding': envelope['inputBinding'],
             'context': {'systemPrompt': SYSTEM, 'messages': [{'role': 'user', 'content': user, 'timestamp': 0}]}}
