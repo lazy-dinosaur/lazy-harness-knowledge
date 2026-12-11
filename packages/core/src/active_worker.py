@@ -210,6 +210,12 @@ def role_data(role, packet):
     if role in ('describe','merge-luna'): return snapshot_data(packet)
     raise WorkerFailure('E_WORKER_ROLE')
 
+WINDOW_ROLES = ('reextract', 'domain-name', 'subject-name')
+WINDOW_NOTE = ('The whole document is larger than the input budget: source and source_raw carry only these ORIGINAL lines '
+               '(preamble, the heading chain and the section around this unit) with their original line numbers; '
+               '… marks omitted lines. Do not infer content from omitted lines.')
+
+
 def build_request(role, packet, input_budget):
     if role not in ROLES: raise WorkerFailure('E_WORKER_ROLE')
     data = role_data(role, packet)
@@ -220,7 +226,26 @@ def build_request(role, packet, input_budget):
                 'sourceBinding':source_binding,'selectionBinding':selection_binding,'data':data}
     envelope['inputBinding'] = digest([BINDINGS[role],envelope])
     user = json.dumps(envelope, ensure_ascii=False, allow_nan=False, sort_keys=True)
-    if type(input_budget) is not int or len((PROMPTS[role]+user).encode())+1024 > input_budget:
+    if type(input_budget) is not int:
+        raise WorkerFailure('E_WORKER_BOUND', 'whole evidence exceeds input budget; not truncated')
+    fits = lambda body: len((PROMPTS[role]+body).encode())+1024 <= input_budget
+    if not fits(user) and role in WINDOW_ROLES:
+        # 2026-12-10 large-document follow-up (user option A, same rule as the writer's #88): the naming / re-extract roles
+        # get an original-line heading-section window instead of failing; never rewritten or summarised (source_window.py).
+        # sourceBinding stays bound to the whole evidence; only the transported data and inputBinding change.
+        import source_window
+        raw = data['source_raw']; user = None
+        for keep in source_window.candidates(raw, data['unit']['source_ranges']):
+            numbered, window_raw, spans = source_window.render(raw, keep)
+            data['source'], data['source_raw'] = numbered, window_raw
+            data['source_window'] = {'mode':'section','lines':spans,'note':WINDOW_NOTE}
+            envelope.pop('inputBinding'); envelope['inputBinding'] = digest([BINDINGS[role],envelope])
+            body = json.dumps(envelope, ensure_ascii=False, allow_nan=False, sort_keys=True)
+            if fits(body):
+                user = body; break
+        if user is None:
+            raise WorkerFailure('E_WORKER_BOUND', 'evidence exceeds input budget even as a heading-section window; not truncated')
+    elif not fits(user):
         raise WorkerFailure('E_WORKER_BOUND', 'whole evidence exceeds input budget; not truncated')
     return {'schemaVersion':SCHEMA_VERSION,'role':role,'binding':BINDINGS[role],
             'sourceBinding':source_binding,'inputBinding':envelope['inputBinding'],
