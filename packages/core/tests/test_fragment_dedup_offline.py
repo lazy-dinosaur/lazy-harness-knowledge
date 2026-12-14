@@ -32,5 +32,14 @@ class Dedup(unittest.TestCase):
         self.assertEqual(len(pairs), 1)
 
 
+    def test_judge_pair_labels(self):
+        def ask(scores):
+            return lambda state, texts, q: (self.assertEqual(texts, state['pair']), scores)[1]
+        self.assertEqual(fd.judge_pair(ask([0.9, 0.85]), 'a', 'b')[0], 'same')
+        self.assertEqual(fd.judge_pair(ask([0.9, 0.2]), 'a', 'b')[0], 'a_in_b')
+        self.assertEqual(fd.judge_pair(ask([0.1, 0.95]), 'a', 'b')[0], 'b_in_a')
+        self.assertEqual(fd.judge_pair(ask([0.7, 0.79]), 'a', 'b')[0], 'different')
+
+
 if __name__ == '__main__':
     unittest.main()
